@@ -63,6 +63,41 @@ namespace AdminChWrapper.Api
         }
 
         /// <summary>
+        /// Gets the organisations matching a UID.
+        /// </summary>
+        /// <param name="uid">The UID structure.</param>
+        /// <returns>The matching organisations.</returns>
+        public Task<Organisation[]> GetByUID(UidStructure uid)
+        {
+            return ClientBase.GetByUIDAsync(uid);
+        }
+
+        /// <summary>
+        /// Gets the organisation matching a numeric UID.
+        /// </summary>
+        /// <param name="uid">The nine-digit UID.</param>
+        /// <returns>The matching organisations.</returns>
+        public Task<Organisation[]> GetByUID(int uid)
+        {
+            return GetByUID(new UidStructure
+            {
+                uidOrganisationIdCategorie = UidOrganisationIdCategorie.CHE,
+                uidOrganisationId = uid.ToString(),
+            });
+        }
+
+        /// <summary>
+        /// Gets the organisation matching a formatted UID.
+        /// </summary>
+        /// <param name="uid">The UID, with or without the CHE prefix and separators.</param>
+        /// <returns>The matching organisations.</returns>
+        public Task<Organisation[]> GetByUID(string uid)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(uid);
+            return GetByUID(int.Parse(VATParser().Replace(uid.ToLowerInvariant(), string.Empty)));
+        }
+
+        /// <summary>
         /// Vats the search.
         /// </summary>
         /// <param name="vatIDE">The vat i d e.</param>
