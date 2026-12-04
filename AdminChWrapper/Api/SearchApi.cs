@@ -1,8 +1,9 @@
 ﻿using AdminChWrapper.Exceptions;
 using AdminChWrapper.Models;
-using Newtonsoft.Json;
 using System.ServiceModel;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using WseAdmin.Enums;
 using WseAdmin.Models;
@@ -18,9 +19,12 @@ namespace AdminChWrapper.Api
     {
         private static readonly string JsonPath = Path.Combine(".", "resources", "organisations.json");
         private static readonly Lock CacheFileLock = new();
-        private static readonly JsonSerializerSettings JsonSettings = new()
+        private static readonly JsonSerializerOptions JsonOptions = new()
         {
-            NullValueHandling = NullValueHandling.Ignore,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            PropertyNameCaseInsensitive = true,
+            WriteIndented = false,
+            Converters = { new JsonStringEnumConverter() },
         };
 
         /// <summary>
@@ -196,7 +200,7 @@ namespace AdminChWrapper.Api
             }
 
             string json = File.ReadAllText(JsonPath, Encoding.UTF8);
-            return JsonConvert.DeserializeObject<List<Organisation>>(json, JsonSettings) ?? [];
+            return JsonSerializer.Deserialize<List<Organisation>>(json, JsonOptions) ?? [];
         }
 
         /// <summary>
@@ -221,7 +225,7 @@ namespace AdminChWrapper.Api
                 }
 
                 organisations.Add(organisation);
-                string json = JsonConvert.SerializeObject(organisations, Formatting.None, JsonSettings);
+                string json = JsonSerializer.Serialize(organisations, JsonOptions);
                 File.WriteAllText(JsonPath, json, Encoding.UTF8);
             }
         }
