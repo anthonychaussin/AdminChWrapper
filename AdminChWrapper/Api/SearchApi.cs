@@ -111,7 +111,13 @@ namespace AdminChWrapper.Api
         public Task<Organisation[]> GetByUID(string uid)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(uid);
-            return GetByUID(int.Parse(VATParser().Replace(uid.ToLowerInvariant(), string.Empty)));
+
+            if (!int.TryParse(VatParser().Replace(uid.ToLowerInvariant(), string.Empty), out int parsedUid))
+            {
+                throw new InvalidVatException("VAT number format is invalid", uid);
+            }
+
+            return GetByUID(parsedUid);
         }
 
         /// <summary>

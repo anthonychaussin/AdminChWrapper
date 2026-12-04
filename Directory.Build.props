@@ -7,5 +7,7 @@
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <AnalysisLevel>latest</AnalysisLevel>
     <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <!-- Generated WCF models are not null-annotated end-to-end. -->
+    <NoWarn>$(NoWarn);CS8618;CS1591</NoWarn>
   </PropertyGroup>
 </Project>
