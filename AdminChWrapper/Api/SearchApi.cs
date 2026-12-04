@@ -1,4 +1,5 @@
-﻿using AdminChWrapper.Models;
+﻿using AdminChWrapper.Exceptions;
+using AdminChWrapper.Models;
 using Newtonsoft.Json;
 using System.ServiceModel;
 using System.Text;
@@ -11,27 +12,31 @@ using WseAdmin.Models.UidEntity;
 namespace AdminChWrapper.Api
 {
     /// <summary>
-    /// The search api.
+    /// Client helpers for searching the Swiss UID/IDE public registry.
     /// </summary>
     public partial class SearchApi
     {
-        private static readonly string JSON_PATH = Path.Combine(".", "resources", "organisations.json");
-        private static readonly byte[] BRACKETBYTE = Encoding.UTF8.GetBytes("]");
+        private static readonly string JsonPath = Path.Combine(".", "resources", "organisations.json");
+        private static readonly Lock CacheFileLock = new();
+        private static readonly JsonSerializerSettings JsonSettings = new()
+        {
+            NullValueHandling = NullValueHandling.Ignore,
+        };
 
         /// <summary>
-        /// Gets or sets the organizations.
+        /// Gets or sets the in-memory organisation cache keyed by UID organisation id.
         /// </summary>
         public Dictionary<int, Organisation> Organizations { get; set; } = [];
 
         /// <summary>
-        /// Gets the client base.
+        /// Gets the generated WCF client used to call the public services.
         /// </summary>
         public PublicServicesClient ClientBase { get; }
 
         /// <summary>
-        /// Gets or sets the bad v a t.
+        /// Gets or sets the list of UID organisation ids known to be invalid or inaccessible.
         /// </summary>
-        public List<int> BadVAT { get; set; } = [0, 1001001];
+        public HashSet<int> BadVAT { get; set; } = [0, 1001001];
 
         /// <summary>
         /// Initializes a new instance of the <see cref="SearchApi"/> class.
@@ -41,128 +46,191 @@ namespace AdminChWrapper.Api
         /// <summary>
         /// Initializes a new instance of the <see cref="SearchApi"/> class.
         /// </summary>
-        /// <param name="organisations">The organisations.</param>
+        /// <param name="organisations">The organisations seed cache.</param>
         public SearchApi(List<Organisation> organisations)
         {
-            Organizations = organisations.ToDictionary(o => int.Parse(o.organisation.organisationIdentification.uid.uidOrganisationId), o => o);
-            ClientBase = new PublicServicesClient()
-            {
-
-            };
+            Organizations = organisations.ToDictionary(
+                o => int.Parse(o.organisation.organisationIdentification.uid.uidOrganisationId),
+                o => o);
+            ClientBase = new PublicServicesClient();
         }
 
         /// <summary>
-        /// Searches the.
+        /// Executes a public registry search.
         /// </summary>
         /// <param name="searchRequest">The search request.</param>
         /// <param name="searchConfiguration">The search configuration.</param>
-        /// <returns>A Task.</returns>
-        public Task<UidEntitySearchResponse> Search(UidEntityPublicSearchRequest searchRequest, SearchConfiguration searchConfiguration)
-        {
-            return ClientBase.SearchAsync(searchRequest, searchConfiguration);
-        }
+        /// <returns>The search response.</returns>
+        public Task<UidEntitySearchResponse> Search(
+            UidEntityPublicSearchRequest searchRequest,
+            SearchConfiguration searchConfiguration)
+            => ClientBase.SearchAsync(searchRequest, searchConfiguration);
 
         /// <summary>
-        /// Vats the search.
+        /// Searches an organisation by numeric UID.
         /// </summary>
-        /// <param name="vatIDE">The vat i d e.</param>
-        /// <returns>A T.</returns>
-        public T VatSearch<T>(int vatIDE) where T : IOrganisation
+        /// <typeparam name="T">The desired organisation representation.</typeparam>
+        /// <param name="vatIde">The numeric UID organisation id.</param>
+        /// <returns>The matching organisation representation.</returns>
+        public T VatSearch<T>(int vatIde) where T : IOrganisation
+            => VatSearchAsync<T>(vatIde).GetAwaiter().GetResult();
+
+        /// <summary>
+        /// Searches an organisation by UID string (with or without CHE formatting).
+        /// </summary>
+        /// <typeparam name="T">The desired organisation representation.</typeparam>
+        /// <param name="vatIde">The UID string.</param>
+        /// <returns>The matching organisation representation.</returns>
+        public T VatSearch<T>(string vatIde) where T : IOrganisation
+            => VatSearchAsync<T>(vatIde).GetAwaiter().GetResult();
+
+        /// <summary>
+        /// Asynchronously searches an organisation by numeric UID.
+        /// </summary>
+        /// <typeparam name="T">The desired organisation representation.</typeparam>
+        /// <param name="vatIde">The numeric UID organisation id.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The matching organisation representation.</returns>
+        public async Task<T> VatSearchAsync<T>(int vatIde, CancellationToken cancellationToken = default)
+            where T : IOrganisation
         {
-            if (BadVAT.Contains(vatIDE))
+            ArgumentOutOfRangeException.ThrowIfNegativeOrZero(vatIde);
+
+            if (BadVAT.Contains(vatIde))
             {
-                throw new Exception("Vat number is incorect or not accessible");
+                throw new InvalidVatException("VAT number is incorrect or not accessible", vatIde.ToString());
             }
 
-            if (Organizations.Count == 0 || !Organizations.TryGetValue(vatIDE, value: out Organisation organisationFinded))
+            if (Organizations.Count == 0 || !Organizations.TryGetValue(vatIde, out Organisation? organisationFound))
             {
-                if (!ClientBase.ValidateUIDAsync("CHE" + vatIDE).Result)
-                {
-                    BadVAT.Add(vatIDE);
-                    throw new Exception("Vat number is incorect or not accessible");
-                }
+                cancellationToken.ThrowIfCancellationRequested();
 
                 try
                 {
-                    organisationFinded = Search(new UidEntityPublicSearchRequest
+                    if (!await ClientBase.ValidateUIDAsync("CHE" + vatIde).ConfigureAwait(false))
                     {
-                        Item = new UidStructure { uidOrganisationId = vatIDE.ToString() },
-                    },
-                    new SearchConfiguration
-                    {
-                        searchMode = SearchMode.Auto,
-                        maxNumberOfRecords = 1,
-                        searchNameAndAddressHistory = false,
-                    }).Result.uidEntitySearchResultItem[0].organisation;
+                        BadVAT.Add(vatIde);
+                        throw new InvalidVatException("VAT number is incorrect or not accessible", vatIde.ToString());
+                    }
 
-                    AddToOrganisation(int.Parse(organisationFinded.organisation.organisationIdentification.uid.uidOrganisationId), organisationFinded);
+                    UidEntitySearchResponse response = await Search(
+                        new UidEntityPublicSearchRequest
+                        {
+                            Item = new UidStructure { uidOrganisationId = vatIde.ToString() },
+                        },
+                        new SearchConfiguration
+                        {
+                            searchMode = SearchMode.Auto,
+                            maxNumberOfRecords = 1,
+                            searchNameAndAddressHistory = false,
+                        }).ConfigureAwait(false);
+
+                    organisationFound = response.uidEntitySearchResultItem?[0].organisation
+                        ?? throw new InvalidVatException("VAT number not found", vatIde.ToString());
+
+                    AddToOrganisation(
+                        int.Parse(organisationFound.organisation.organisationIdentification.uid.uidOrganisationId),
+                        organisationFound);
                 }
-                catch(FaultException e)
+                catch (FaultException ex)
                 {
-                    throw new Exception("Vat number not found", e);
+                    BadVAT.Add(vatIde);
+                    throw new InvalidVatException("VAT number not found", vatIde.ToString(), ex);
                 }
             }
 
-            return typeof(T) == typeof(Organisation) ? (T)(object)organisationFinded : (T)(object)Company.CompanyFromOrganistation(organisationFinded);
+            return MapOrganisation<T>(organisationFound);
         }
 
         /// <summary>
-        /// Vats the search.
+        /// Asynchronously searches an organisation by UID string.
         /// </summary>
-        /// <param name="vatIDE">The vat i d e.</param>
-        /// <returns>A T.</returns>
-        public T VatSearch<T>(string vatIDE) where T : IOrganisation
+        /// <typeparam name="T">The desired organisation representation.</typeparam>
+        /// <param name="vatIde">The UID string.</param>
+        /// <param name="cancellationToken">The cancellation token.</param>
+        /// <returns>The matching organisation representation.</returns>
+        public Task<T> VatSearchAsync<T>(string vatIde, CancellationToken cancellationToken = default)
+            where T : IOrganisation
         {
-            var organisation = VatSearch<Organisation>(int.Parse(VATParser().Replace(vatIDE.ToLower(), String.Empty)));
+            ArgumentException.ThrowIfNullOrWhiteSpace(vatIde);
 
-            return typeof(T) == typeof(Organisation) ? (T)(object)organisation : (T)(object)Company.CompanyFromOrganistation(organisation);
+            if (!int.TryParse(VatParser().Replace(vatIde.ToLowerInvariant(), string.Empty), out int parsedVat))
+            {
+                throw new InvalidVatException("VAT number format is invalid", vatIde);
+            }
+
+            return VatSearchAsync<T>(parsedVat, cancellationToken);
         }
 
         /// <summary>
-        /// Cleans the cache.
+        /// Clears the in-memory organisation cache.
         /// </summary>
-        /// <returns>A bool.</returns>
+        /// <returns><see langword="true"/> when the cache is empty.</returns>
         public bool CleanCache()
         {
-            this.Organizations.Clear();
+            Organizations.Clear();
             return Organizations.Count == 0;
         }
 
+        private static T MapOrganisation<T>(Organisation organisation) where T : IOrganisation
+        {
+            if (typeof(T) == typeof(Organisation))
+            {
+                return (T)(object)organisation;
+            }
+
+            return (T)(object)Company.CompanyFromOrganisation(organisation);
+        }
+
         /// <summary>
-        /// Loads the json.
+        /// Loads the organisations cache from disk.
         /// </summary>
-        /// <returns>A list of organisationTypes.</returns>
+        /// <returns>The cached organisations.</returns>
         private static List<Organisation> LoadJson()
         {
-            using (var r = new StreamReader(JSON_PATH))
+            if (!File.Exists(JsonPath))
             {
-                return JsonConvert.DeserializeObject<List<Organisation>>(r.ReadToEnd()) ?? [];
+                Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(JsonPath))!);
+                File.WriteAllText(JsonPath, "[]", Encoding.UTF8);
+                return [];
             }
+
+            string json = File.ReadAllText(JsonPath, Encoding.UTF8);
+            return JsonConvert.DeserializeObject<List<Organisation>>(json, JsonSettings) ?? [];
         }
 
         /// <summary>
-        /// Adds the to organisation.
+        /// Adds an organisation to the in-memory and on-disk cache.
         /// </summary>
         /// <param name="organisationId">The organisation id.</param>
-        /// <param name="organisation">The organisation.</param>
+        /// <param name="organisation">The organisation payload.</param>
         private void AddToOrganisation(int organisationId, Organisation organisation)
         {
-            if (this.Organizations.TryAdd(organisationId, organisation))
+            if (!Organizations.TryAdd(organisationId, organisation))
             {
-                using FileStream fs = File.Open(JSON_PATH, FileMode.Open);
-                _ = fs.Seek(-1, SeekOrigin.End);
-                Byte[] mySerializedJSONObjAsBytes = Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(organisation));
-                fs.Write(mySerializedJSONObjAsBytes, 0, mySerializedJSONObjAsBytes.Length);
-                fs.Write(BRACKETBYTE, 0, 1);
-                fs.SetLength(fs.Position);
+                return;
+            }
+
+            lock (CacheFileLock)
+            {
+                List<Organisation> organisations = LoadJson();
+                if (organisations.Exists(o =>
+                        int.Parse(o.organisation.organisationIdentification.uid.uidOrganisationId) == organisationId))
+                {
+                    return;
+                }
+
+                organisations.Add(organisation);
+                string json = JsonConvert.SerializeObject(organisations, Formatting.None, JsonSettings);
+                File.WriteAllText(JsonPath, json, Encoding.UTF8);
             }
         }
 
         /// <summary>
-        /// VS the a t parser.
+        /// Regex used to strip CHE formatting characters from a VAT/UID string.
         /// </summary>
-        /// <returns>A Regex.</returns>
+        /// <returns>The generated regular expression.</returns>
         [GeneratedRegex(@"[che\-\. ]")]
-        private static partial Regex VATParser();
+        private static partial Regex VatParser();
     }
 }

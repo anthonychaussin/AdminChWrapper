@@ -1,9 +1,6 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
     <RepositoryUrl>https://github.com/anthonychaussin/AdminChWrapper</RepositoryUrl>
     <GenerateDocumentationFile>True</GenerateDocumentationFile>
     <SignAssembly>False</SignAssembly>
@@ -11,10 +8,12 @@
     <Title>AdminChWrapper</Title>
     <Authors>Anthony Chaussin</Authors>
     <Description>The AdminChWrapper is a .NET C# library designed to simplify the interaction with the Swiss Registre IDE@OFS API. This library provides an easy-to-use interface to access and manage commercial registry data.</Description>
-    <Copyright>Copyright (c) 2024 Anthony Chaussin</Copyright>
+    <Copyright>Copyright (c) 2024-2026 Anthony Chaussin</Copyright>
     <PackageProjectUrl>https://github.com/anthonychaussin/AdminChWrapper</PackageProjectUrl>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageTags>switzerland;uid;vat;commercial-register;ide;ofs</PackageTags>
+    <Version>2.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
@@ -24,15 +23,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.3" />
-    <PackageReference Include="System.ServiceModel.Http" Version="4.10.*" />
-    <PackageReference Include="System.ServiceModel.Security" Version="4.10.*" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Resource Include="README.md">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </Resource>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="System.ServiceModel.Http" Version="10.1.0" />
   </ItemGroup>
 
   <ItemGroup>
