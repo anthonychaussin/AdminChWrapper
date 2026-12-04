@@ -80,6 +80,15 @@ namespace AdminChWrapper.Api
             => VatSearchAsync<T>(vatIde).GetAwaiter().GetResult();
 
         /// <summary>
+        /// Gets the sample organisation supplied by the UID web service.
+        /// </summary>
+        /// <returns>A sample organisation.</returns>
+        public Task<Organisation> GetOrganisationSample()
+        {
+            return ClientBase.GetOrganisationSampleAsync();
+        }
+
+        /// <summary>
         /// Gets the organisations matching a UID.
         /// </summary>
         /// <param name="uid">The UID structure.</param>
@@ -118,6 +127,28 @@ namespace AdminChWrapper.Api
             }
 
             return GetByUID(parsedUid);
+        }
+
+        /// <summary>
+        /// Validates a UID with the UID web service.
+        /// </summary>
+        /// <param name="uid">The UID to validate.</param>
+        /// <returns><see langword="true"/> when the UID is registered.</returns>
+        public Task<bool> ValidateUID(string uid)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(uid);
+            return ClientBase.ValidateUIDAsync(uid);
+        }
+
+        /// <summary>
+        /// Validates a VAT number with the UID web service.
+        /// </summary>
+        /// <param name="vatNumber">The VAT number to validate.</param>
+        /// <returns><see langword="true"/> when the VAT number is active.</returns>
+        public Task<bool> ValidateVatNumber(string vatNumber)
+        {
+            ArgumentException.ThrowIfNullOrWhiteSpace(vatNumber);
+            return ClientBase.ValidateVatNumberAsync(vatNumber);
         }
 
         /// <summary>
